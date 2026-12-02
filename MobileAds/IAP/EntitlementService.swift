@@ -69,8 +69,9 @@ public final class EntitlementService: ObservableObject {
 
     private var config: EntitlementConfig?
     private var listener: Task<Void, Never>?
-    /// Guards against an older `verify()` overwriting a newer one's result.
-    private var generation = 0
+    /// Monotonic counter guarding `refreshIntroEligibility` against stale network completions.
+    private var introEligibilityGeneration = 0
+    private let verifyQueue = EntitlementVerifyQueue()
     private var lastVerifyUptime: TimeInterval?
     private var hasBootstrapped = false
 
@@ -174,6 +175,11 @@ public final class EntitlementService: ObservableObject {
 
     /// Re-derives entitlement. Debounced to 30s unless `force` is set.
     public func refresh(force: Bool = false) async {
+        // Non-forced caller refreshes (e.g. a view `.task` that already disappeared)
+        // can skip starting work; forced refreshes (`purchase`, `Transaction.updates`)
+        // must still converge even if their presenting view was dismissed.
+        guard force || !Task.isCancelled else { return }
+
         // Deliberately in front of the debounce, and gated on *completeness* rather than
         // emptiness. The launch catalog fetch can fail (offline launch) and nothing else
         // retries it; a single-product refetch in `purchase()` would otherwise make the
@@ -182,6 +188,9 @@ public final class EntitlementService: ObservableObject {
         // entitlement reads, so it must not sit behind that timer.
         if let config = config, products.count < config.productIDs.count {
             await loadProducts()
+            // Re-check after product fetch: `loadProducts()` catches cancellation errors,
+            // so a cancelled non-forced caller (e.g. dismissed `.task`) should stop here.
+            guard force || !Task.isCancelled else { return }
         }
 
         if !force,
@@ -196,15 +205,27 @@ public final class EntitlementService: ObservableObject {
 
     /// The single decision point. Nothing else may conclude that the user is entitled.
     ///
-    /// - Returns: The entitlement just derived. Callers must judge from this rather than
-    ///   from `isEntitled`, which a concurrent verification may have superseded.
+    /// - Returns: The entitlement derived by a serialized pass that started no earlier
+    ///   than this call. Callers (such as `restore()`) can judge directly from this
+    ///   return value without racing against concurrent refreshes.
     @discardableResult
     private func verify() async -> Bool {
         // Not configured yet — decide nothing rather than decide wrongly.
-        guard let config = config else { return false }
+        guard config != nil else { return false }
+        return await verifyQueue.run { [weak self] in
+            guard let self else { return false }
+            return await self.executeVerifyPass()
+        }
+    }
 
-        generation += 1
-        let mine = generation
+    /// Runs one serialized, uncancellable verification pass on `@MainActor`.
+    ///
+    /// Called exclusively through `verifyQueue`, so two passes never overlap and
+    /// caller cancellation (e.g. a dismissed SwiftUI `.task`) can never truncate
+    /// `Transaction.currentEntitlements` into a false negative or discard another
+    /// caller's valid pass.
+    private func executeVerifyPass() async -> Bool {
+        guard let config = config else { return false }
 
         var active = false
         var product: String?
@@ -229,24 +250,10 @@ public final class EntitlementService: ObservableObject {
             break
         }
 
-        // `@MainActor` does not serialize across `await`. Without this check, a stale
-        // verify could overwrite the result of a purchase that just completed — the user
-        // pays and immediately loses access.
-        //
-        // The cancellation check matters just as much: `refresh()` is public and `async`,
-        // so it inherits the caller's cancellation — `.task { await refresh() }` is
-        // cancelled when the view disappears. A cancelled read ends the sequence early
-        // with `active == false`, and publishing that would stamp `.verified` on a false
-        // negative, dropping a paying subscriber to free.
-        // A cancelled read is truncated, so its `active` is meaningless — say `false`
-        // rather than hand back a value this guard just declared untrustworthy.
-        guard !Task.isCancelled else { return false }
-        // Superseded: a newer pass has already published, so its result is the freshest
-        // answer available and is what a caller should judge from.
-        guard mine == generation else { return isEntitled }
-
         publish(active: active, productID: product, expiry: expiry)
-        await refreshIntroEligibility(generation: mine)
+        // Fire outside the serialized verify queue: `isEligibleForIntroOffer` is a
+        // network round-trip and must never head-of-line block `purchase()`/`restore()`.
+        scheduleIntroEligibilityRefresh()
         return active
     }
 
@@ -329,7 +336,9 @@ public final class EntitlementService: ObservableObject {
             }
             // Runs either way. A failed delivery must not also freeze entitlement state —
             // that would turn one undelivered coin pack into a stale `isEntitled`.
-            await refresh(force: true)
+            // Calls `verify()` directly so `Transaction.updates` is never head-of-line
+            // blocked behind a network `Product.products` refetch.
+            await verify()
             EntitlementTransactionObservers.notify {
                 await $0.entitlementService(didReceiveUpdate: transaction)
             }
@@ -374,7 +383,9 @@ public final class EntitlementService: ObservableObject {
         // Eligibility must be recomputed now. `verify()` reads the on-device transaction
         // cache and almost always finishes before this network fetch, so the pass it ran
         // saw an empty catalog and concluded `false`.
-        await refreshIntroEligibility(generation: generation)
+        // Scheduled in an unstructured Task so cancelling a caller's `refresh()` never
+        // poisons `introEligibilityGeneration` or blocks `loadProducts()` on a second RTT.
+        scheduleIntroEligibilityRefresh()
     }
 
     /// Localized price string for a configured product, once loaded.
@@ -382,11 +393,20 @@ public final class EntitlementService: ObservableObject {
         products[productID]?.displayPrice
     }
 
+    private func scheduleIntroEligibilityRefresh() {
+        Task { [weak self] in
+            await self?.refreshIntroEligibility()
+        }
+    }
+
     /// Resolves eligibility against a *deterministic* product.
     ///
     /// Sorted by product ID first: `products` is a `Dictionary`, so its value order is
     /// hash-dependent and answers for a different product between runs.
-    private func refreshIntroEligibility(generation mine: Int) async {
+    private func refreshIntroEligibility() async {
+        introEligibilityGeneration += 1
+        let mine = introEligibilityGeneration
+
         var candidates = products.values.sorted { $0.id < $1.id }
         if let group = config?.subscriptionGroupID {
             candidates = candidates.filter { $0.subscription?.subscriptionGroupID == group }
@@ -405,7 +425,7 @@ public final class EntitlementService: ObservableObject {
         let eligible = await subject.isEligibleForIntroOffer
         // Same reasoning as `verify()`: this await is a full StoreKit round-trip, and a
         // newer pass may have answered while it was in flight.
-        guard !Task.isCancelled, mine == generation else { return }
+        guard !Task.isCancelled, mine == introEligibilityGeneration else { return }
         isIntroOfferEligible = eligible
     }
 
@@ -458,8 +478,10 @@ public final class EntitlementService: ObservableObject {
                 if await deliverIfNeeded(transaction, product: product) {
                     await transaction.finish()
                 }
-                // Updates entitlement state; not used to judge this purchase.
-                await refresh(force: true)
+                // Updates entitlement state directly via `verify()` (matching `restore()`)
+                // so a completed purchase is never head-of-line blocked behind a network
+                // `Product.products` catalog refetch.
+                await verify()
                 EntitlementTransactionObservers.notify {
                     await $0.entitlementService(didPurchase: transaction, product: product)
                 }
