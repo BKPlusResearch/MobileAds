@@ -36,6 +36,58 @@ import FirebaseCore
 FirebaseApp.configure()
 ```
 
+To report only App Store installs, use `FirebaseLogger.configureFirebase()` plus the Info.plist key
+described in the next section instead.
+
+## Send Analytics Only From App Store Installs
+
+Debug and TestFlight builds would otherwise report to the same Firebase property as real users.
+Replace `FirebaseApp.configure()` with `FirebaseLogger.configureFirebase()`, called exactly once at
+the start of `didFinishLaunching`:
+
+```swift
+import MobileAds
+
+func application(_ application: UIApplication, didFinishLaunchingWithOptions...) -> Bool {
+    FirebaseLogger.configureFirebase()   // instead of FirebaseApp.configure()
+    return true
+}
+```
+
+| Environment | Detected by | Analytics collection |
+|-------------|-------------|----------------------|
+| Debug | `BuildEnvironment.isDebug` | disabled |
+| TestFlight (also App Review and Xcode-to-device installs) | `BuildEnvironment.isTestFlight` (sandbox receipt) | disabled |
+| App Store | `BuildEnvironment.isAppStore` | enabled |
+
+- TestFlight and the App Store ship the same binary; the install's receipt (`sandboxReceipt`) is the
+  only difference. When the receipt URL is nil the install counts as App Store, so real data is never lost.
+- `Bundle.appStoreReceiptURL` is deprecated since iOS 18 but still works; the replacement would be
+  `AppTransaction.environment`.
+- In DEBUG builds `configureFirebase()` prints one line saying whether collection is enabled and why.
+- Apps that keep calling `FirebaseApp.configure()` behave exactly as before.
+
+**Required: Info.plist key `FIREBASE_ANALYTICS_COLLECTION_ENABLED = false`.** The app MUST also set
+it, next to the `configureFirebase()` call:
+
+```xml
+<key>FIREBASE_ANALYTICS_COLLECTION_ENABLED</key>
+<false/>
+```
+
+- Without the key, Firebase starts with collection on. On a fresh install it logs `first_open`,
+  `session_start` and `user_engagement` and schedules an upload in the moment between
+  `FirebaseApp.configure()` and the disable, in every environment, TestFlight and Debug included
+  (verified in the simulator).
+- With the key, a fresh install logs nothing until `configureFirebase()` decides. The call is then
+  what turns collection ON for App Store installs: remove it and App Store analytics silently stop.
+- Firebase persists the last collection choice in user defaults and that value overrides the plist
+  key at startup, so `configureFirebase()` also sets the choice before `FirebaseApp.configure()`.
+  A device that once ran a collection-enabled build then no longer starts a Debug/TestFlight launch
+  with collection on.
+- `first_open_version` (see Standard Tracking) is not marked as set while `configureFirebase()` has
+  disabled collection, so a tester who moves from TestFlight to the App Store still gets it.
+
 ## Usage
 
 ### Basic Event Logging
