@@ -136,6 +136,9 @@ Pod::Spec.new do |spec|
 
   # spec.preserve_paths = "FilesToSave", "MoreFilesToSave"
 
+  # The tracking lint runs from the app's build phase: "${PODS_ROOT}/MobileAds/scripts/tracking-audit.sh"
+  spec.preserve_paths = "scripts/tracking-audit.sh"
+
 
   # ――― Project Linking ―――――――――――――――――――――――――――――――――――――――――――――――――――――――――― #
   #

@@ -21,6 +21,10 @@ extension AdMobHelper {
         // then declined every later rewarded interstitial load in the process.
         defer { isRewardedInterstitialLoading = false }
         AdMetricsTracker.shared.trackRequest(adUnit: adUnitID.adUnitIDString, adType: .reward)
+        // One screen for request / load / load_fail of this ad: the screen when the load started.
+        let requestedAt = Date()
+        let requestParams: [String: Any] = ["screen": ScreenTracker.current]
+        trackAdLifecycle(format: "reward_inter", state: "request", adUnit: adUnitID.adUnitIDString, params: requestParams)
         initializeSDK()
 
         do {
@@ -31,6 +35,8 @@ extension AdMobHelper {
                 fullScreenAdUnitIDs[ObjectIdentifier(ad)] = adUnitID.adUnitIDString
             }
             AdMetricsTracker.shared.trackLoaded(adUnit: adUnitID.adUnitIDString)
+            trackAdLifecycle(format: "reward_inter", state: "load", adUnit: adUnitID.adUnitIDString,
+                             params: requestParams.merging(["duration_ms": Int(Date().timeIntervalSince(requestedAt) * 1000)]) { $1 })
 
             // Track ad revenue
             rewardedInterstitialAd?.paidEventHandler = { adValue in
@@ -42,6 +48,8 @@ extension AdMobHelper {
             debugPrint(
                 "Rewarded interstitial ad failed to load with error: \(error.localizedDescription)")
             AdMetricsTracker.shared.trackLoadFailed(adUnit: adUnitID.adUnitIDString)
+            trackAdLifecycle(format: "reward_inter", state: "load_fail", adUnit: adUnitID.adUnitIDString,
+                             params: requestParams, error: error)
             rewardedInterstitialAd = nil
             throw error
         }
@@ -51,11 +59,13 @@ extension AdMobHelper {
     /// - Parameters:
     ///   - viewController: The view controller to present the ad from.
     ///   - adUnitID: The ad unit identifier for rewarded interstitial ads (used to load if not already loaded).
+    ///   - placement: Optional ad position, sent as `placement` on the show_fail / close events.
     ///   - statusCallback: Optional callback to receive ad status events (didPresent, didFailToPresent, didDismiss, didEarnReward).
     ///   - completion: Callback with the reward when the user earns it.
     public func showRewardedInterstitialAd(
         from viewController: UIViewController,
         adUnitID: AdUnitIdentifiable,
+        placement: String? = nil,
         statusCallback: ((RewardedAdStatus) -> Void)? = nil,
         completion: @escaping (AdReward) -> Void
     ) async throws {
@@ -78,6 +88,10 @@ extension AdMobHelper {
         shouldSkipNextAppResume = true
 
         isRewardedInterstitialShowing = true
+        rewardedInterstitialTrackingParams = adTrackingParams(
+            adUnit: fullScreenAdUnitIDs[ObjectIdentifier(rewardedInterstitialAd)] ?? adUnitID.adUnitIDString,
+            placement: placement
+        )
         ScreenTracker.beginFullScreenAd()
         rewardedInterstitialAd.present(from: viewController) {
             let reward = rewardedInterstitialAd.adReward

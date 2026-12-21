@@ -47,6 +47,10 @@ extension AdMobHelper {
         // killing the fallback unit and every later app open ad, splash and resume alike.
         defer { isAppOpenLoading = false }
         AdMetricsTracker.shared.trackRequest(adUnit: adUnitID.adUnitIDString, adType: .appOpen)
+        // One screen for request / load / load_fail of this ad: the screen when the load started.
+        let requestedAt = Date()
+        let requestParams: [String: Any] = ["screen": ScreenTracker.current]
+        trackAdLifecycle(format: "aoa", state: "request", adUnit: adUnitID.adUnitIDString, params: requestParams)
         // Show loading view when starting to load ad (if enabled)
         if shouldShowLoadingView {
             showAppOpenAdLoadingView()
@@ -62,6 +66,8 @@ extension AdMobHelper {
                 fullScreenAdUnitIDs[ObjectIdentifier(ad)] = adUnitID.adUnitIDString
             }
             AdMetricsTracker.shared.trackLoaded(adUnit: adUnitID.adUnitIDString)
+            trackAdLifecycle(format: "aoa", state: "load", adUnit: adUnitID.adUnitIDString,
+                             params: requestParams.merging(["duration_ms": Int(Date().timeIntervalSince(requestedAt) * 1000)]) { $1 })
 
             // Track ad revenue
             appOpenAd?.paidEventHandler = { adValue in
@@ -74,6 +80,8 @@ extension AdMobHelper {
         } catch {
             debugPrint("App open ad failed to load with error: \(error.localizedDescription)")
             AdMetricsTracker.shared.trackLoadFailed(adUnit: adUnitID.adUnitIDString)
+            trackAdLifecycle(format: "aoa", state: "load_fail", adUnit: adUnitID.adUnitIDString,
+                             params: requestParams, error: error)
             appOpenAd = nil
             appOpenLoadTime = nil
             // Hide loading view when load fails

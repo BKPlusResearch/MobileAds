@@ -27,6 +27,10 @@ extension AdMobHelper {
         // unit callers request straight after a highfloor failure.
         defer { isInterstitialLoading = false }
         AdMetricsTracker.shared.trackRequest(adUnit: adUnitID.adUnitIDString, adType: .interstitial)
+        // One screen for request / load / load_fail of this ad: the screen when the load started.
+        let requestedAt = Date()
+        let requestParams: [String: Any] = ["screen": ScreenTracker.current]
+        trackAdLifecycle(format: "inter", state: "request", adUnit: adUnitID.adUnitIDString, params: requestParams)
         // Show loading view when starting to load ad (if enabled)
         if shouldShowLoadingView {
             showInterstitialAdLoadingView()
@@ -41,6 +45,8 @@ extension AdMobHelper {
                 fullScreenAdUnitIDs[ObjectIdentifier(ad)] = adUnitID.adUnitIDString
             }
             AdMetricsTracker.shared.trackLoaded(adUnit: adUnitID.adUnitIDString)
+            trackAdLifecycle(format: "inter", state: "load", adUnit: adUnitID.adUnitIDString,
+                             params: requestParams.merging(["duration_ms": Int(Date().timeIntervalSince(requestedAt) * 1000)]) { $1 })
 
             // Track ad revenue
             interstitialAd?.paidEventHandler = { adValue in
@@ -51,6 +57,8 @@ extension AdMobHelper {
         } catch {
             debugPrint("Interstitial ad failed to load with error: \(error.localizedDescription)")
             AdMetricsTracker.shared.trackLoadFailed(adUnit: adUnitID.adUnitIDString)
+            trackAdLifecycle(format: "inter", state: "load_fail", adUnit: adUnitID.adUnitIDString,
+                             params: requestParams, error: error)
             interstitialAd = nil
             // Hide loading view when load fails
             hideInterstitialAdLoadingView()

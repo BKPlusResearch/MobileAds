@@ -45,6 +45,12 @@ public class AdMobHelper: NSObject {
     var interstitialTrackingScreen: String?
     var interstitialTrackingParams: [String: Any]?
 
+    /// `screen`, `ad_unit_id` and `placement` captured when a rewarded ad is presented, reused for its close / show_fail events.
+    var rewardedTrackingParams: [String: Any]?
+
+    /// Same as `rewardedTrackingParams`, for the rewarded interstitial ad.
+    var rewardedInterstitialTrackingParams: [String: Any]?
+
     /// Loading view for app open ads.
     var appOpenAdLoadingView: AppOpenAdLoadingView?
     

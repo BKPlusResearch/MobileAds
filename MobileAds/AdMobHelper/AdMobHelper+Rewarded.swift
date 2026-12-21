@@ -21,6 +21,10 @@ extension AdMobHelper {
         // then declined every later rewarded load in the process.
         defer { isRewardedLoading = false }
         AdMetricsTracker.shared.trackRequest(adUnit: adUnitID.adUnitIDString, adType: .reward)
+        // One screen for request / load / load_fail of this ad: the screen when the load started.
+        let requestedAt = Date()
+        let requestParams: [String: Any] = ["screen": ScreenTracker.current]
+        trackAdLifecycle(format: "reward", state: "request", adUnit: adUnitID.adUnitIDString, params: requestParams)
         // Show loading view when starting to load ad
         if showLoading {
             showRewardedAdLoadingView()
@@ -35,6 +39,8 @@ extension AdMobHelper {
                 fullScreenAdUnitIDs[ObjectIdentifier(ad)] = adUnitID.adUnitIDString
             }
             AdMetricsTracker.shared.trackLoaded(adUnit: adUnitID.adUnitIDString)
+            trackAdLifecycle(format: "reward", state: "load", adUnit: adUnitID.adUnitIDString,
+                             params: requestParams.merging(["duration_ms": Int(Date().timeIntervalSince(requestedAt) * 1000)]) { $1 })
 
             // Track ad revenue
             rewardedAd?.paidEventHandler = { adValue in
@@ -45,6 +51,8 @@ extension AdMobHelper {
         } catch {
             debugPrint("Rewarded ad failed to load with error: \(error.localizedDescription)")
             AdMetricsTracker.shared.trackLoadFailed(adUnit: adUnitID.adUnitIDString)
+            trackAdLifecycle(format: "reward", state: "load_fail", adUnit: adUnitID.adUnitIDString,
+                             params: requestParams, error: error)
             rewardedAd = nil
             // Hide loading view when load fails
             if showLoading {
@@ -58,11 +66,13 @@ extension AdMobHelper {
     /// - Parameters:
     ///   - viewController: The view controller to present the ad from.
     ///   - adUnitID: The ad unit identifier for rewarded video ads (used to load if not already loaded).
+    ///   - placement: Optional ad position, such as `chat_unlock`, sent as `placement` on the show_fail / close events.
     ///   - statusCallback: Optional callback to receive ad status events (didPresent, didFailToPresent, didDismiss, didEarnReward).
     ///   - completion: Callback with the reward when the user earns it.
     public func showRewardedAd(
         from viewController: UIViewController,
         adUnitID: AdUnitIdentifiable,
+        placement: String? = nil,
         statusCallback: ((RewardedAdStatus) -> Void)? = nil,
         completion: @escaping (AdReward) -> Void
     ) async throws {
@@ -101,6 +111,10 @@ extension AdMobHelper {
 
         isRewardedShowing = true
         didEarnRewardForCurrentAd = false  // Reset flag before showing
+        rewardedTrackingParams = adTrackingParams(
+            adUnit: fullScreenAdUnitIDs[ObjectIdentifier(rewardedAd)] ?? adUnitID.adUnitIDString,
+            placement: placement
+        )
         ScreenTracker.beginFullScreenAd()
         rewardedAd.present(from: viewController) { [weak self] in
             let reward = rewardedAd.adReward

@@ -81,6 +81,8 @@ extension AdMobHelper: FullScreenContentDelegate {
             interstitialAd = nil
             isInterstitialShowing = false
         } else if ad === rewardedAd {
+            trackAdLifecycle(format: "reward", state: "close", params: rewardedTrackingParams)
+            rewardedTrackingParams = nil
             // Notify based on whether reward was earned
             if didEarnRewardForCurrentAd {
                 rewardedAdStatusCallback?(.didEarnRewardAndDismiss)
@@ -93,6 +95,8 @@ extension AdMobHelper: FullScreenContentDelegate {
             rewardedAd = nil
             isRewardedShowing = false
         } else if ad === rewardedInterstitialAd {
+            trackAdLifecycle(format: "reward_inter", state: "close", params: rewardedInterstitialTrackingParams)
+            rewardedInterstitialTrackingParams = nil
             rewardedInterstitialAdStatusCallback?(.didDismiss)
             rewardedInterstitialAdStatusCallback = nil
             rewardedInterstitialAd = nil
@@ -137,6 +141,8 @@ extension AdMobHelper: FullScreenContentDelegate {
             interstitialAd = nil
             isInterstitialShowing = false
         } else if ad === rewardedAd {
+            trackAdLifecycle(format: "reward", state: "show_fail", params: rewardedTrackingParams, error: error)
+            rewardedTrackingParams = nil
             // Hide loading view
             hideRewardedAdLoadingView()
             
@@ -148,6 +154,9 @@ extension AdMobHelper: FullScreenContentDelegate {
             rewardedAd = nil
             isRewardedShowing = false
         } else if ad === rewardedInterstitialAd {
+            trackAdLifecycle(format: "reward_inter", state: "show_fail", params: rewardedInterstitialTrackingParams,
+                             error: error)
+            rewardedInterstitialTrackingParams = nil
             rewardedInterstitialAdStatusCallback?(.didFailToPresent)
             rewardedInterstitialAdStatusCallback = nil
             rewardedInterstitialAd = nil
@@ -192,5 +201,39 @@ extension AdMobHelper {
             action: "\(kind)_\(action)",
             params: eventParams.isEmpty ? nil : eventParams
         )
+    }
+
+    /// Logs `{app}_ad_{format}_{state}` for the full-screen ad lifecycle the app does not log itself:
+    /// request / load / load_fail for every format, show_fail / close for rewarded formats.
+    /// `screen` goes in a param: load events pass the screen captured when the load started, rewarded
+    /// show_fail / close pass the one captured at show; otherwise the current screen is used.
+    /// AdMob already logs clicks, impressions and rewards, so those are not sent here.
+    func trackAdLifecycle(
+        format: String,
+        state: String,
+        adUnit: String? = nil,
+        params: [String: Any]? = nil,
+        error: Error? = nil
+    ) {
+        var eventParams = params ?? [:]
+        if eventParams["screen"] == nil {
+            eventParams["screen"] = ScreenTracker.current
+        }
+        if let adUnit, !adUnit.isEmpty {
+            eventParams["ad_unit_id"] = adUnit
+        }
+        if let error {
+            eventParams["error_code"] = (error as NSError).code
+        }
+        ScreenTracker.trackFromPod(screen: "ad", action: "\(format)_\(state)", params: eventParams)
+    }
+
+    /// Params captured when a rewarded format is presented, reused for its close / show_fail events.
+    func adTrackingParams(adUnit: String, placement: String?) -> [String: Any] {
+        var params: [String: Any] = ["screen": ScreenTracker.current, "ad_unit_id": adUnit]
+        if let placement, !placement.isEmpty {
+            params["placement"] = placement
+        }
+        return params
     }
 }
