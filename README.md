@@ -83,7 +83,7 @@ của từng surface nằm ở ba tài liệu bên dưới.
 
 ## Mục lục
 
-- [Requirements](#requirements) · [Installation](#installation) · [Quick start](#quick-start)
+- [Requirements](#requirements) · [Installation](#installation) · [Tracking audit](#tracking-audit) · [Quick start](#quick-start)
 - **Nền tảng chung** — [1. Khai báo AdUnitID](#1-khai-báo-adunitid-trong-app-adunitidentifiable) ·
   [2. Khởi tạo SDK & consent](#2-khởi-tạo-sdk--consent) ·
   [3. Quy tắc full-screen](#3-quy-tắc-chung-cho-full-screen-ads) ·
@@ -108,11 +108,12 @@ To integrate MobileAds into your Xcode project using CocoaPods, specify it in yo
 Pin theo tag để build lặp lại được. Một tag phục vụ cả UIKit lẫn SwiftUI:
 
 ```
-pod 'MobileAds', :git => "https://github.com/BKPlusResearch/MobileAds.git", :tag => '2.2.1'
+pod 'MobileAds', :git => "https://github.com/BKPlusResearch/MobileAds.git", :tag => '2.2.4'
 ```
 
 | Tag | Nội dung |
 |---|---|
+| `2.2.4` | Pod tự bắn event vòng đời ad full-screen; script `tracking-audit.sh` đi kèm pod (xem [Tracking audit](#tracking-audit)). |
 | `2.1.0` | AppsFlyer và Qonversion thành subspec tuỳ chọn (xem dưới). |
 | `2.0.1` | Gỡ Adjust SDK, đổi tên `ADJustManager` → `AdRevenueManager`. |
 | `2.0.0` | Còn Adjust; `EntitlementService` là layer IAP duy nhất. |
@@ -132,6 +133,49 @@ Then, run the following command:
 ```bash
 $ pod install
 ```
+
+## Tracking audit
+
+`scripts/tracking-audit.sh` kiểm tên event Firebase trong code Swift và tracking plan
+(`docs/event-tracking.md`) của app theo [chuẩn tracking](docs/tracking-standard.md).
+Script đi kèm pod từ `2.2.4`, nằm ở `Pods/MobileAds/scripts/` sau `pod install`.
+
+**Chạy tay** từ thư mục chứa `Podfile`:
+
+```bash
+Pods/MobileAds/scripts/tracking-audit.sh <repo-path> <app-code>
+# ví dụ: Pods/MobileAds/scripts/tracking-audit.sh .. ios019
+```
+
+`<repo-path>` là thư mục gốc chứa cả code lẫn `docs/` của app; `<app-code>` là mã app
+(`iosNNN`, trùng `AnalyticsConfig.appCode`). Thêm `-v` để liệt kê file bỏ qua và dòng bị tắt.
+
+Mỗi lỗi in ra dạng `<file>:<dòng>: error: <tên> — <lý do>`, cuối cùng là dòng
+`SUMMARY events=… errors=… warnings=…`. Mã thoát: `0` sạch, `1` có lỗi, `2` gọi sai.
+
+**Chạy mỗi lần build**: thêm Run Script phase đặt trước Compile Sources, bỏ chọn
+"Based on dependency analysis" để chạy cả khi build tăng dần:
+
+```sh
+"${PODS_ROOT}/MobileAds/scripts/tracking-audit.sh" "${SRCROOT}/.." iosNNN
+```
+
+Dùng `"${SRCROOT}"` thay cho `"${SRCROOT}/.."` nếu `docs/` nằm cùng thư mục với project.
+Project sinh bằng XcodeGen thì khai báo trong `project.yml`:
+
+```yaml
+    preBuildScripts:
+      - name: Tracking Lint
+        basedOnDependencyAnalysis: false
+        script: '"${PODS_ROOT}/MobileAds/scripts/tracking-audit.sh" "${SRCROOT}/.." iosNNN'
+```
+
+Lỗi làm fail build và Xcode hiện ngay tại dòng. Dòng không phải tên event (khoá Remote
+Config, cache key…) đánh dấu `// tracking-lint:disable:this <lý do>`. Danh sách luật đầy đủ ở
+[Tracking lint](docs/tracking-standard.md#tracking-lint).
+
+> Pod cài bằng `:path` (checkout local) không có script trong `Pods/`: chạy thẳng
+> `<đường dẫn MobileAds>/scripts/tracking-audit.sh`.
 
 ## Quick start
 
