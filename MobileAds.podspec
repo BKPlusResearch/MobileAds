@@ -16,7 +16,7 @@ Pod::Spec.new do |spec|
   #
 
   spec.name         = "MobileAds"
-  spec.version      = "2.3.0"
+  spec.version      = "2.3.1"
   spec.summary      = "Google Mobile Ads + entitlements-first StoreKit 2 IAP for iOS; native small/medium templates with shared NativeAdConfiguration theming"
 
   # This description is used to generate tags and improve search results.
@@ -175,6 +175,8 @@ Pod::Spec.new do |spec|
     core.source_files  = "MobileAds", "MobileAds/**/*.{h,swift,modulemap}"
     core.exclude_files = "MobileAds/Exclude", "MobileAds/AppsFlyer/**/*", "MobileAds/Qonversion/**/*"
     core.resources     = 'MobileAds/**/*.{xcassets,pdf,png,jpeg,jpg,storyboard,xib}'
+    # Repeated here: CocoaPods drops the root preserve_paths when the Podfile picks subspecs.
+    core.preserve_paths = "scripts/tracking-audit.sh"
     core.dependency 'Firebase', '~> 12.18.0'
     core.dependency 'FirebaseCrashlytics', '~> 12.18.0'
     core.dependency 'FirebaseAnalytics', '~> 12.18.0'
