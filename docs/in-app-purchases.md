@@ -33,6 +33,21 @@ EntitlementService.shared.configure(
 
 Nếu product ID lấy từ Remote Config, **fetch trước rồi mới configure** — service không quyết định gì cho tới khi được configure, và nó từ chối bị configure lần thứ hai.
 
+### Bán pack song song với Premium
+
+Từ `2.2.5`. App vừa bán subscription vừa bán pack mở từng phần nội dung (non-consumable) thì khai báo product nào cấp Premium:
+
+```swift
+EntitlementConfig(productIDs: ["your.weekly", "your.yearly", "your.pack_a"],
+                  premiumProductIDs: ["your.weekly", "your.yearly"],
+                  subscriptionGroupID: "your_group")
+```
+
+- `isEntitled`, `activeProductID`, `expiryDate` chỉ tính các product trong `premiumProductIDs`.
+- `entitledProductIDs` chứa mọi product đang sở hữu, gồm cả pack. Mở nội dung của pack bằng property này.
+- `restore()` trả `.restored` khi user có bất kỳ product nào, kể cả chỉ có pack. Kiểm tra `isEntitled` trước khi coi user là Premium.
+- Không truyền `premiumProductIDs` thì mọi product trong `productIDs` đều cấp Premium, như trước `2.2.5`. App bán pack mà quên tham số này sẽ mở toàn bộ Premium cho người chỉ mua một pack.
+
 ## 2. Bootstrap lúc launch
 
 ```swift
@@ -98,7 +113,8 @@ if entitlements.verification == .verified && entitlements.isEntitled {
 | Property | Ý nghĩa |
 |---|---|
 | `verification` | `.pending` / `.verified` / `.timedOut` — StoreKit đã trả lời chưa? |
-| `isEntitled` | Đang giữ một product đã configure. Chỉ có nghĩa khi đã `.verified` |
+| `isEntitled` | Đang giữ một product cấp Premium (`premiumProductIDs`, mặc định là mọi `productIDs`). Chỉ có nghĩa khi đã `.verified` |
+| `entitledProductIDs` | Mọi subscription / non-consumable đã configure mà user đang sở hữu, gồm cả pack |
 | `activeProductID` | Product nào đang cấp quyền |
 | `expiryDate` | `nil` với lifetime/non-consumable — **`nil` không phải là "đã hết hạn"** |
 | `isIntroOfferEligible` | `false` cho tới khi catalog load xong và eligibility có kết quả. Vẫn phải check `introductoryOffer` của đúng product trước khi in chữ về trial |
