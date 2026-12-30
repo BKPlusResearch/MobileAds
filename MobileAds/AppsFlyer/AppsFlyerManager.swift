@@ -2,8 +2,9 @@
 //  AppsFlyerManager.swift
 //  MobileAds — `MobileAds/AppsFlyer` subspec
 //
-//  Install attribution, sessions, `af_ad_view` with ad revenue from `AdRevenueManager`,
-//  and `af_purchase` for purchases made through `EntitlementService`. Present only when the host's Podfile includes the subspec.
+//  Install attribution, sessions, OneLink deep links, `af_ad_view` with ad revenue from
+//  `AdRevenueManager`, and `af_start_trial` / `af_purchase` for the transactions
+//  `EntitlementService` handles. Present only when the host's Podfile includes the subspec.
 //
 
 import UIKit
@@ -25,8 +26,26 @@ public final class AppsFlyerManager {
     private var isSessionReady = false
     private var didStartThisCycle = false
     private var attTimedOut = false
+    private var isDebug = false
+    private let linkReceiver = AppsFlyerLinkReceiver()
+    private let ledger = AppsFlyerTransactionLedger(defaults: .standard)
 
     private init() {}
+
+    // MARK: - Callbacks
+
+    /// Called on the main actor when a OneLink opens the app, and on the first launch after
+    /// an install that came from one. Set it before `configure`: a link that launched the
+    /// app is resolved right after.
+    public var onDeepLink: ((AttributionDeepLink) -> Void)? {
+        didSet { AppsFlyerLib.shared().deepLinkDelegate = onDeepLink == nil ? nil : linkReceiver }
+    }
+
+    /// Called on the main actor with the install's attribution (`af_status`, `media_source`,
+    /// `campaign`…). Set it before `configure`.
+    public var onConversionData: ((Result<[String: Any], Error>) -> Void)? {
+        didSet { AppsFlyerLib.shared().delegate = onConversionData == nil ? nil : linkReceiver }
+    }
 
     // MARK: - Setup
 
@@ -47,10 +66,16 @@ public final class AppsFlyerManager {
                           debug: Bool = AppsFlyerManager.isDebugBuild) {
         guard !isConfigured else { return }
         isConfigured = true
+        isDebug = debug
+        // Fixes the start date now, so the first update to arrive is not older than it.
+        _ = ledger.trackingStart()
 
         let appsFlyer = AppsFlyerLib.shared()
         appsFlyer.initialize(devKey: devKey, appId: appleAppID)
         appsFlyer.isDebug = debug
+        // Sends the consent string the UMP form stored, which Google requires with events
+        // from EU users. Must be set before `start()`.
+        appsFlyer.enableTCFDataCollection(true)
         appsFlyer.handleLaunchOptions(launchOptions)
 
         // Fires once per foreground cycle; `start()` must be called inside it.
@@ -81,6 +106,29 @@ public final class AppsFlyerManager {
         EntitlementTransactionObservers.add(self)
         AdRevenueObservers.add(self)
     }
+
+    // MARK: - Links
+
+    /// Forward from `application(_:open:options:)` or `scene(_:openURLContexts:)`.
+    public func handleOpen(_ url: URL, options: [UIApplication.OpenURLOptionsKey: Any] = [:]) {
+        guard isConfigured else { return }
+        AppsFlyerLib.shared().handleOpen(url, options: options)
+    }
+
+    /// Forward from `application(_:continue:restorationHandler:)` or `scene(_:continue:)`.
+    public func handleUserActivity(_ userActivity: NSUserActivity) {
+        guard isConfigured else { return }
+        AppsFlyerLib.shared().continue(userActivity, restorationHandler: nil)
+    }
+
+    /// Forward from SwiftUI `.onOpenURL`, which receives Universal Links and custom-scheme
+    /// URLs alike.
+    public func handleOnOpenURL(_ url: URL) {
+        guard isConfigured else { return }
+        AppsFlyerLib.shared().handleUniversalLink(url)
+    }
+
+    // MARK: - Events
 
     /// The AppsFlyer install ID, for linking other tools' data to this install.
     public var appsFlyerUID: String {
@@ -114,14 +162,73 @@ public final class AppsFlyerManager {
 @available(iOS 15.0, *)
 extension AppsFlyerManager: EntitlementTransactionObserver {
 
-    /// `af_purchase` for the in-app purchase only. Renewals are not logged from the device.
     func entitlementService(didPurchase transaction: Transaction, product: Product) async {
-        logEvent(AFEventPurchase, values: [
-            AFEventParamContentId: product.id,
-            AFEventParamOrderId: String(transaction.id),
-            AFEventParamRevenue: NSDecimalNumber(decimal: EntitlementPricing.chargedPrice(transaction, product: product)),
-            AFEventParamCurrency: product.priceFormatStyle.currencyCode
-        ])
+        report(transaction,
+               source: .purchase,
+               amount: EntitlementPricing.chargedPrice(transaction, product: product),
+               currency: product.priceFormatStyle.currencyCode)
+    }
+
+    /// Renewals, trials converting to paid, Ask to Buy approvals and offer codes. StoreKit
+    /// delivers these while the app runs, so one that happened while it was closed is
+    /// reported on the next launch.
+    func entitlementService(didReceiveUpdate transaction: Transaction) async {
+        var amount = transaction.price
+        var currency: String?
+        if #available(iOS 16.0, *) {
+            currency = transaction.currency?.identifier
+        } else {
+            currency = transaction.currencyCode
+        }
+        if amount == nil || currency == nil {
+            var product = EntitlementService.shared.products[transaction.productID]
+            if product == nil {
+                product = try? await Product.products(for: [transaction.productID]).first
+            }
+            // Both from the same place: an amount is meaningless in another currency.
+            amount = product.map { EntitlementPricing.chargedPrice(transaction, product: $0) }
+            currency = product?.priceFormatStyle.currencyCode
+        }
+        report(transaction, source: .update, amount: amount, currency: currency)
+    }
+
+    private func report(_ transaction: Transaction,
+                        source: AppsFlyerTransactionFacts.Source,
+                        amount: Decimal?,
+                        currency: String?) {
+        let isProduction: Bool
+        if #available(iOS 16.0, *) {
+            isProduction = transaction.environment == .production
+        } else {
+            isProduction = transaction.environmentStringRepresentation == "Production"
+        }
+        let facts = AppsFlyerTransactionFacts(
+            id: String(transaction.id),
+            source: source,
+            purchaseDate: transaction.purchaseDate,
+            isRevoked: transaction.revocationDate != nil,
+            isFamilyShared: transaction.ownershipType == .familyShared,
+            isAutoRenewable: transaction.productType == .autoRenewable,
+            isProduction: isProduction,
+            amount: amount
+        )
+        guard let event = AppsFlyerTransactionPolicy.event(for: facts,
+                                                           trackingStart: ledger.trackingStart(),
+                                                           allowsSandboxUpdates: isDebug),
+              ledger.claim(facts.id) else { return }
+
+        var values: [String: Any] = [
+            AFEventParamContentId: transaction.productID,
+            AFEventParamOrderId: facts.id
+        ]
+        if let currency { values[AFEventParamCurrency] = currency }
+        switch event {
+        case .startTrial:
+            logEvent(AFEventStartTrial, values: values)
+        case .purchase(let revenue):
+            values[AFEventParamRevenue] = NSDecimalNumber(decimal: revenue)
+            logEvent(AFEventPurchase, values: values)
+        }
     }
 }
 

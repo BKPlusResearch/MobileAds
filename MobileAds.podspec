@@ -195,7 +195,7 @@ Pod::Spec.new do |spec|
     core.dependency 'GoogleMobileAdsMediationPangle', '~> 8.2.1.0.0'
   end
 
-  # Install attribution + `af_purchase` for purchases made through EntitlementService.
+  # Install attribution, OneLink, and `af_start_trial` / `af_purchase` for EntitlementService transactions.
   spec.subspec 'AppsFlyer' do |af|
     af.source_files = "MobileAds/AppsFlyer/**/*.swift"
     af.dependency 'MobileAds/Core'
