@@ -109,11 +109,12 @@ To integrate MobileAds into your Xcode project using CocoaPods, specify it in yo
 Pin theo tag để build lặp lại được. Một tag phục vụ cả UIKit lẫn SwiftUI:
 
 ```
-pod 'MobileAds', :git => "https://github.com/BKPlusResearch/MobileAds.git", :tag => '2.2.5'
+pod 'MobileAds', :git => "https://github.com/BKPlusResearch/MobileAds.git", :tag => '2.2.6'
 ```
 
 | Tag | Nội dung |
 |---|---|
+| `2.2.6` | Cooldown giữa inter, AOA, rewarded và paywall, chặn inter/AOA tới khi user mới dùng xong chức năng đầu tiên; tắt cho tới khi app gọi `enableCooldown()` (xem [Cooldown](docs/full-screen-ad-cooldown.md)). AppsFlyer: `af_start_trial` cho free trial thay cho `af_purchase` doanh thu 0, `af_purchase` cho cả gia hạn, OneLink, consent EU (xem [Attribution](docs/attribution.md)). |
 | `2.2.5` | Bán pack non-consumable song song với subscription: `premiumProductIDs`, `entitledProductIDs` (xem [In-App Purchases](docs/in-app-purchases.md#bán-pack-song-song-với-premium)). |
 | `2.2.4` | Pod tự bắn event vòng đời ad full-screen; script `tracking-audit.sh` đi kèm pod (xem [Tracking audit](#tracking-audit)). |
 | `2.1.0` | AppsFlyer và Qonversion thành subspec tuỳ chọn (xem dưới). |
