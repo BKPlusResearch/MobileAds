@@ -168,6 +168,14 @@ extension AdMobHelper {
             return
         }
 
+        // Same contract as the branches above: keep the ad, report once.
+        if let reason = cooldownBlockReason(.appOpen) {
+            logCooldownBlock(.appOpen, reason: reason)
+            hideAppOpenAdLoadingView()
+            statusCallback?(.didFailToPresent)
+            return
+        }
+
         // Store callback for status events
         appOpenAdStatusCallback = statusCallback
 

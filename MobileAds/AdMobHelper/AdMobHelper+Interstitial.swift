@@ -72,6 +72,7 @@ extension AdMobHelper {
     ///   - shouldShowLoadingView: Whether to show loading view if not already showing. Default is true.
     ///   - toScreen: Optional destination screen code, sent as `to_screen` on the show / close / show_fail events.
     ///   - statusCallback: Optional callback to receive ad status events (didPresent, didFailToPresent, didDismiss).
+    /// - Throws: `AdMobHelperError.blockedByCooldown` when the cooldown holds the ad back; the ad stays loaded.
     public func showInterstitialAd(
         from viewController: UIViewController,
         shouldShowLoadingView: Bool = true,
@@ -94,6 +95,12 @@ extension AdMobHelper {
             throw AdMobHelperError.appInBackground
         }
 
+        if let reason = cooldownBlockReason(.interstitial) {
+            logCooldownBlock(.interstitial, reason: reason)
+            hideInterstitialAdLoadingView()
+            throw AdMobHelperError.blockedByCooldown
+        }
+
         // Store callback for status events
         interstitialAdStatusCallback = statusCallback
 
@@ -104,7 +111,7 @@ extension AdMobHelper {
         }
 
         // Skip next app resume ad since interstitial is showing
-        shouldSkipNextAppResume = true
+        skipNextAppResumeUnlessCooldownCovers()
 
         isInterstitialShowing = true
         // Captured before `present` so a synchronous show_fail carries the screen too, and

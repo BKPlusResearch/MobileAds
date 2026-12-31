@@ -136,6 +136,31 @@ public class AdMobHelper: NSObject {
     /// FullScreenPresentingAd protocol doesn't expose adUnitID, so we store it at load time.
     var fullScreenAdUnitIDs: [ObjectIdentifier: String] = [:]
 
+    // MARK: - Cooldown State
+
+    /// Set by `enableCooldown()`.
+    var isCooldownEnabled = false
+
+    /// Closing times of full-screen ads. Recorded even while the cooldown is off.
+    var cooldownPolicy = FullScreenAdCooldownPolicy()
+
+    /// Open paywall tokens.
+    let adBlockRegistry = AdBlockRegistry(now: { AdMobHelper.monotonicSeconds() })
+
+    /// Set by `holdAdsUntilFirstUse()`.
+    var firstUseHold = FirstUseHold()
+
+    /// Rewarded ads the user asked for that are loading or about to present. A count, not a flag:
+    /// two overlapping requests must not clear each other.
+    var pendingRewardRequests = 0
+
+    /// The ad whose dismiss or failure callback is running. It is off screen already, although
+    /// its `is*Showing` flag is cleared only after the callback.
+    var finishingAdSource: FullScreenAdCooldownPolicy.AdSource?
+
+    /// The cooldown took the place of `shouldSkipNextAppResume` when the current ad was shown.
+    var didWithholdResumeSkip = false
+
     // MARK: - Presentation Safety
 
     /// Whether it is safe to present a full-screen ad right now.
@@ -436,5 +461,7 @@ public enum AdMobHelperError: Error {
     case adAlreadyShowing
     /// The app is backgrounded, so a full-screen ad must not be presented now.
     case appInBackground
+    /// The cooldown is holding the ad back. The loaded ad is kept for a later attempt.
+    case blockedByCooldown
 }
 

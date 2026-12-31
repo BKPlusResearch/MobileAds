@@ -180,6 +180,9 @@ lúc show. Đánh dấu màn bằng `.trackedScreen("home")` (`onAppear` → `Sc
 
 Cả ba đều nhận thêm `onStatusChange:` tuỳ chọn nếu cần theo dõi vòng đời ad.
 
+Bọc paywall bằng `FullScreenAdBlockScope` để inter và AOA không đè lên. Xem
+[cooldown](full-screen-ad-cooldown.md), gồm cả hành vi của `.interstitialAd` khi bị chặn.
+
 ## 5. App Open — khác đường UIKit
 
 ```swift
@@ -211,6 +214,8 @@ Modifier tự lo trọn vòng đời, app không cần gọi gì thêm:
   tiếp bị bỏ qua — không chồng hai ad full-screen. Modifier tự gọi
   `resetAppResumeSkipFlag()` sau khi tiêu thụ cờ, nên lần background sau lại
   preload bình thường. App **không** cần tự reset.
+  App đã bật [cooldown](full-screen-ad-cooldown.md) thì sau interstitial/rewarded, `aoa_cooldown` quyết
+  định thay cờ này; lượt quay lại sau khi bấm ad rời app vẫn bị bỏ qua.
 - **Tắt ads bằng `isEnabled:`, không phải bằng cờ trong pod.** `isEnabled == false`
   thì modifier không preload và không show. Pod không có cờ bật/tắt toàn cục — ba
   modifier full-screen còn lại cũng phải do app tự gate (xem

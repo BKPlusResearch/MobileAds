@@ -126,6 +126,9 @@ Tham số tuỳ chọn `toScreen:` (đặt trước closure cuối) là màn đ�
 Màn `{screen}` là `ScreenTracker.current` lúc gọi `showInterstitialAd`. Xem
 [chuẩn tracking](tracking-standard.md#6-ad-full-screen-aoa-inter).
 
+App đã bật [cooldown](full-screen-ad-cooldown.md) thì hỏi `canShow(.interstitial)` trước khi load;
+`showInterstitialAd` ném `AdMobHelperError.blockedByCooldown` khi chưa hết giờ.
+
 ## 3. Rewarded
 
 ```swift
@@ -264,6 +267,8 @@ event AOA mang màn `unknown`.
   present được đều báo `.didFailToPresent` — kể cả các nhánh từ chối đồng bộ
   (đang có ad khác hiện, ad chưa sẵn sàng, app ở background). Nhờ vậy caller có
   thể `await` callback này, ví dụ màn splash giữ màn hình tới khi ad đóng.
+- App đã bật [cooldown](full-screen-ad-cooldown.md): hỏi `canShow(.appOpen)` trước khi load và show, giữ
+  `AdBlockToken` khi paywall mở. Bị chặn cũng báo `.didFailToPresent`.
 - `shouldShowLoadingView: false` khi caller đã có UI loading của riêng mình —
   màn splash chẳng hạn — để không chồng hai lớp loading.
 - Xử lý click ad rời app: delegate gọi `markAdClick()`. Handler

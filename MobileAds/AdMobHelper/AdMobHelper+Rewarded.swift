@@ -76,6 +76,11 @@ extension AdMobHelper {
         statusCallback: ((RewardedAdStatus) -> Void)? = nil,
         completion: @escaping (AdReward) -> Void
     ) async throws {
+        // Until this returns or throws, no interstitial or app open ad may take the screen from the
+        // ad the user asked for. Once presented, the showing flag takes over.
+        pendingRewardRequests += 1
+        defer { pendingRewardRequests -= 1 }
+
         guard !isRewardedShowing else {
             throw AdMobHelperError.adAlreadyShowing
         }
@@ -107,7 +112,7 @@ extension AdMobHelper {
         }
 
         // Skip next app resume ad since rewarded ad is showing
-        shouldSkipNextAppResume = true
+        skipNextAppResumeUnlessCooldownCovers()
 
         isRewardedShowing = true
         didEarnRewardForCurrentAd = false  // Reset flag before showing

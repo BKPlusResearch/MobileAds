@@ -65,6 +65,14 @@ extension AdMobHelper: FullScreenContentDelegate {
     public func adDidDismissFullScreenContent(_ ad: FullScreenPresentingAd) {
         debugPrint("Ad was dismissed.")
 
+        // Before any status callback: the app may ask `canShow` from inside it.
+        if let source = cooldownSource(of: ad) {
+            cooldownPolicy.recordAdClosed(source, at: Self.monotonicSeconds())
+            finishingAdSource = source
+        }
+        defer { finishingAdSource = nil }
+        restoreResumeSkipIfCooldownStopped()
+
         // Clean up ad unit ID mapping
         fullScreenAdUnitIDs.removeValue(forKey: ObjectIdentifier(ad))
         ScreenTracker.endFullScreenAd()
@@ -120,6 +128,11 @@ extension AdMobHelper: FullScreenContentDelegate {
         didFailToPresentFullScreenContentWithError error: Error
     ) {
         debugPrint("Ad failed to present with error: \(error.localizedDescription)")
+
+        // No closing time is recorded, but the app may show a fallback ad from the callback.
+        finishingAdSource = cooldownSource(of: ad)
+        defer { finishingAdSource = nil }
+        didWithholdResumeSkip = false
 
         // Clean up ad unit ID mapping
         fullScreenAdUnitIDs.removeValue(forKey: ObjectIdentifier(ad))

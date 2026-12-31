@@ -63,6 +63,12 @@ public struct AppOpenModifier: ViewModifier {
                     )
                 case .background:
                     didEnterBackground = true
+                    // Showing an ad no longer sets the skip flag while the cooldown is on, so an
+                    // ad click that leaves the app has to. The user may stay away past `aoa_cooldown`.
+                    if AdMobHelper.shared.isCooldownEnabled,
+                       AdMobHelper.shared.isRecentAdClick(withinSeconds: 15) {
+                        AdMobHelper.shared.confirmSkipNextAppResume()
+                    }
                     // Preload for next foreground, unless that resume is already spoken for.
                     guard !AdMobHelper.shared.shouldSkipNextAppResume else { return }
                     preload()
@@ -73,6 +79,8 @@ public struct AppOpenModifier: ViewModifier {
     }
 
     private func preload() {
+        // The user may never get to a first use in this launch, so do not request an ad for it.
+        guard AdMobHelper.shared.cooldownBlockReason(.appOpen) != .waitingForFirstUse else { return }
         Task {
             try? await AdMobHelper.shared.loadAppOpenAd(
                 adUnitID: adUnitID,

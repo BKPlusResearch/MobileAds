@@ -20,6 +20,7 @@ của từng surface nằm ở ba tài liệu bên dưới.
 |---|---|
 | [docs/ads-uikit.md](docs/ads-uikit.md) | `BannerAdView`, Interstitial, Rewarded, Rewarded Interstitial, native call site UIKit, App Open (app tự nối dây) |
 | [docs/ads-swiftui.md](docs/ads-swiftui.md) | Cầu nối `configAds`, `BannerAdSwiftUI`, `NativeAdSwiftUI`, 3 modifier full-screen, `.appOpenAd` |
+| [docs/full-screen-ad-cooldown.md](docs/full-screen-ad-cooldown.md) | Khoảng chờ giữa inter, AOA, rewarded và paywall: luật, key Remote Config, `enableCooldown()`, chờ user dùng xong chức năng đầu tiên, cách migrate một app |
 | [docs/in-app-purchases.md](docs/in-app-purchases.md) | `EntitlementService`, consumables, checklist sandbox, nâng cấp 1.x → 2.0 |
 | [docs/attribution.md](docs/attribution.md) | Subspec tuỳ chọn `AppsFlyer` / `Qonversion`: cài qua Podfile, khởi tạo, hành vi `af_purchase` |
 | [docs/tracking-standard.md](docs/tracking-standard.md) | Chuẩn tên event, param, user property Firebase Analytics cho mọi app BKPlus; checklist release |
@@ -345,6 +346,7 @@ surface — không cần app tự làm lại:
   app ngay sau đó không bị chồng thêm một ad nữa. Cách tiêu thụ cờ này là chỗ hai
   surface khác nhau: [UIKit tự nối dây](docs/ads-uikit.md#6-app-open--app-resume),
   [SwiftUI để modifier lo](docs/ads-swiftui.md#5-app-open--khác-đường-uikit).
+  App đã bật [cooldown](docs/full-screen-ad-cooldown.md) thì `aoa_cooldown` thay cờ này.
 - **Click vào ad được đánh dấu tự động** qua delegate (`markAdClick()`), phục vụ
   cùng cơ chế resume ở trên.
 
